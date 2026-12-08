@@ -7,14 +7,14 @@ An opinionated string DSL for creating UTC time ranges.
 Get a `lilrange.Range` from a string.
 
 ```go
-range, err := lilrange.Parse("0000-0400")
+r, err := lilrange.Parse("0000-0400")
 ```
 
 The returned range's `End` time is guaranteed to be in the future. The `Start`
 time could be in the past, or the future.
 
 To determine if your current system time is inside the range, pass a `time.Time`
-to the `Within` method. 
+to the `Within` method. `Start` is inclusive and `End` is exclusive.
 
 ```go
 // get a lilrange.Range
@@ -31,11 +31,11 @@ if r.Within(now) {
 
 ## Test Program
 
-A test program can be compiled from the *lilrange* sub directory, or use `go get -u`
-if `$GOPATH/bin` is on your PATH.
+A test program can be compiled from the *lilrange* sub directory, or use `go install`
+if `$GOPATH/bin` (or `$GOBIN`) is on your PATH.
 
 ```
-go get -u github.com/dontlaugh/lilrange/lilrange
+go install github.com/dontlaugh/lilrange/lilrange@latest
 ```
 
 Give it a lilrange string to test the behavior.

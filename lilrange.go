@@ -15,8 +15,10 @@ type Range struct {
 	repr     string
 }
 
+// Within reports whether instant is inside the range. Start is inclusive and
+// End is exclusive.
 func (t Range) Within(instant time.Time) bool {
-	return instant.After(t.Start) && instant.Before(t.End)
+	return !instant.Before(t.Start) && instant.Before(t.End)
 }
 
 func (r Range) Next() Range {
@@ -29,6 +31,11 @@ func (r Range) Next() Range {
 }
 
 func Parse(s string) (*Range, error) {
+	return parseAt(s, time.Now())
+}
+
+// parseAt is Parse with the current time passed in, so tests can control it.
+func parseAt(s string, now time.Time) (*Range, error) {
 	var tr Range
 	splitted := strings.Split(s, "-")
 	if len(splitted) != 2 {
@@ -43,14 +50,23 @@ func Parse(s string) (*Range, error) {
 		return nil, err
 	}
 	// 0. determine duration
-	dur, _ := CalculateDurationMinutes(startHr, startMin, endHr, endMin)
+	dur, crossesMidnight := CalculateDurationMinutes(startHr, startMin, endHr, endMin)
+	if dur == 0 {
+		return nil, fmt.Errorf("invalid time range value: %s (start and end are the same)", s)
+	}
 	// 1. determine if "today's start" has happened
-	now := time.Now().In(time.UTC)
+	now = now.In(time.UTC)
 	nowYear, nowMonth, nowDate := now.Date()
 	todaysStart := time.Date(nowYear, nowMonth, nowDate, startHr, startMin, 0, 0, time.UTC)
 	endTime := todaysStart.Add(time.Minute * time.Duration(dur))
+	yesterdaysEnd := endTime.Add(-time.Hour * 24)
 
-	if now.After(endTime) {
+	if crossesMidnight && now.Before(yesterdaysEnd) {
+		// The range that started yesterday crosses midnight and has not ended
+		// yet, so we are inside it.
+		tr.Start = todaysStart.Add(-time.Hour * 24)
+		tr.End = yesterdaysEnd
+	} else if !now.Before(endTime) {
 		// today's range has ended. Our default behavior is to return the next
 		// range, e.g. tomorrow's
 		tr.Start = todaysStart.Add(time.Hour * 24)
@@ -71,17 +87,14 @@ func CalculateDurationMinutes(startHr, startMin, endHr, endMin int) (int, bool) 
 	if !between(startHr, 0, 23) || !between(endHr, 0, 23) || !between(startMin, 0, 59) || !between(endMin, 0, 59) {
 		panic("invalid values for hours and/or minutes")
 	}
-	var crossesMidnight bool
-	if startHr > endHr {
-		crossesMidnight = true
-	}
-	var duration int
+	// Compare minutes after midnight, so that an end earlier in the same hour
+	// as the start (e.g. 0130-0100) also counts as crossing midnight.
+	start := (startHr * 60) + startMin
+	end := (endHr * 60) + endMin
+	crossesMidnight := end < start
+	duration := end - start
 	if crossesMidnight {
-		minUntilMidnight := ((24 - startHr) * 60) - startMin
-		minAfterMidnight := (endHr * 60) + endMin
-		duration = minUntilMidnight + minAfterMidnight
-	} else {
-		duration = ((endHr - startHr) * 60) - startMin + endMin
+		duration += 24 * 60
 	}
 	return duration, crossesMidnight
 }
